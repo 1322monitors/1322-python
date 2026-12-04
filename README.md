@@ -4,6 +4,8 @@ An async Python client for 1322's real-time feeds for X (Twitter), Truth Social,
 
 TikTok and FOMO are not in this client yet; see [1322.io/docs/tiktok](https://1322.io/docs/tiktok) and [1322.io/docs/fomo](https://1322.io/docs/fomo).
 
+Delivery, clocked to arrival on each source's WebSocket: X 150-250ms from publication on X, measured daily (selected X Ultimate accounts ~100ms average, measured); Truth Social regular lanes 150-250ms, with the @realDonaldTrump and @WhiteHouse priority lanes ~50ms average from the moment a post goes public; Instagram ~350ms median from the moment a post goes public on Instagram; YouTube uploads and Shorts and Binance Square posts sub-second from the moment they go public (a YouTube deletion follows once confirmed); News articles sub-second from the moment the outlet publishes them. No X developer account, Meta app or YouTube Data API quota is involved.
+
 Plans from $79/month (FOMO Lite); X from $250/month for 100 accounts. A one-day evaluation is available on request, reviewed by the team, no card.
 
 ```python
