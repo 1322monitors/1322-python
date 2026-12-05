@@ -2,7 +2,7 @@
 
 All notable changes to `1322-python` (import name `client1322`).
 
-## 0.2.0 - unreleased
+## 0.2.0 - 2026-12-05
 
 The client now covers all eight 1322 sources. No changes to the six
 existing adapters.
