@@ -180,3 +180,136 @@ def test_unknown_platform_raises_configuration_error():
 def test_twitter_alias_resolves_to_x_platform():
     client = Client(platform="twitter", api_key="k")
     assert client.platform == "x"
+
+
+TIKTOK_UPLOAD_FRAME = {
+    "schema": "1322.tiktok.event.v1",
+    "event_id": "01J9Z8QX4T7C2V1M0K3R5B6N7P",
+    "type": "tiktok.upload.created",
+    "platform": "tiktok",
+    "account": {"username": "examplecreator"},
+    "object": {"video_id": "7300000000000000000", "kind": "video"},
+    "occurred_at": "2026-10-15T14:03:11Z",
+    "observed_at": "2026-10-15T14:03:12Z",
+}
+
+
+def test_tiktok_reads_path_from_ws_status_and_sends_the_ws_key_as_a_header():
+    from client1322.platforms.tiktok import TikTokContentEvent
+
+    async def run() -> tuple[list, FakeSession]:
+        session = FakeSession(
+            ws_script=[FakeWebSocket([_text_message(TIKTOK_UPLOAD_FRAME)])],
+            rest_script=[(200, {"enabled": True, "path": "/ws/0123456789abcdef0123456789abcdef", "max_connections": 16})],
+        )
+        client = Client(
+            platform="tiktok",
+            api_key="tt-api-key",
+            ws_key="tt-ws-key",
+            session=session,
+            auto_reconnect=False,
+        )
+        events = []
+        async with client:
+            async for event in client.stream():
+                events.append(event)
+        return events, session
+
+    events, session = asyncio.run(run())
+    rest = session.request_calls[0]
+    assert rest["method"] == "GET"
+    assert rest["url"] == "https://tiktok.1322.io/v1/ws/status"
+    assert rest["headers"]["X-API-Key"] == "tt-api-key"
+    ws = session.ws_connect_calls[0]
+    assert ws["url"] == "wss://tiktok.1322.io/ws/0123456789abcdef0123456789abcdef"
+    assert "key=" not in ws["url"]
+    assert ws["headers"] == {"X-WS-Key": "tt-ws-key"}
+    assert len(events) == 1 and isinstance(events[0], TikTokContentEvent)
+
+
+def test_tiktok_track_and_untrack_send_one_identifier():
+    async def run() -> FakeSession:
+        session = FakeSession(rest_script=[(200, {"status": "ok"}), (200, {"status": "ok"}), (200, {"status": "ok"})])
+        client = Client(platform="tiktok", api_key="tt-api-key", ws_key="tt-ws-key", session=session)
+        async with client:
+            await client.track("examplecreator")
+            await client.track(sec_uid="MS4wLjABAAAB-example")
+            await client.untrack(track_id="trk_8f21")
+        return session
+
+    session = asyncio.run(run())
+    bodies = [(c["method"], c["url"], c["kwargs"]["json"]) for c in session.request_calls]
+    assert bodies == [
+        ("POST", "https://tiktok.1322.io/v1/track", {"username": "examplecreator"}),
+        ("POST", "https://tiktok.1322.io/v1/track", {"sec_uid": "MS4wLjABAAAB-example"}),
+        ("POST", "https://tiktok.1322.io/v1/untrack", {"track_id": "trk_8f21"}),
+    ]
+
+
+def test_tiktok_requires_a_separate_ws_key():
+    from client1322.exceptions import ConfigurationError
+
+    with pytest.raises(ConfigurationError):
+        Client(platform="tiktok", api_key="k")
+    with pytest.raises(ConfigurationError):
+        Client(platform="tiktok", api_key="same", ws_key="same")
+
+
+def test_fomo_builds_the_stream_url_from_the_dashboard_and_parses_the_status_frame():
+    from client1322.platforms.fomo import FomoLiveModeActivated, FomoTradeEvent
+
+    trade = {
+        "v": 1,
+        "t": "account",
+        "op": "trade",
+        "id": "fomo:trade:1",
+        "ts": 1760537101233,
+        "d": {"platform": "fomo", "side": "buy", "trade": {"usdAmount": "2500"}},
+    }
+
+    async def run() -> tuple[list, FakeSession]:
+        session = FakeSession(
+            ws_script=[
+                FakeWebSocket(
+                    [_text_message({"status": "LIVE_MODE_ACTIVATED", "platform": "fomo"}), _text_message(trade)]
+                )
+            ],
+            rest_script=[(200, {"ws_url": "wss://fomo.1322.io/fomo_0a1b2c", "ws_key": "fomo-key", "ws_enabled": True})],
+        )
+        client = Client(platform="fomo", api_key="fomo-key", session=session, auto_reconnect=False)
+        events = []
+        async with client:
+            async for event in client.stream():
+                events.append(event)
+        return events, session
+
+    events, session = asyncio.run(run())
+    assert session.request_calls[0]["url"] == "https://fomo.1322.io/v1/dashboard"
+    assert session.request_calls[0]["headers"]["X-Api-Key"] == "fomo-key"
+    assert session.ws_connect_calls[0]["url"] == "wss://fomo.1322.io/fomo_0a1b2c?key=fomo-key"
+    assert isinstance(events[0], FomoLiveModeActivated)
+    assert isinstance(events[1], FomoTradeEvent)
+    assert events[1].trade["usdAmount"] == "2500"
+
+
+def test_fomo_rest_helpers_use_the_documented_methods():
+    async def run() -> FakeSession:
+        session = FakeSession(rest_script=[(200, {})] * 5)
+        client = Client(platform="fomo", api_key="fomo-key", session=session)
+        async with client:
+            await client.track_user("exampletrader")
+            await client.untrack_coin("solana:Exmp1eCoinMint4Fake9aBcDeFgHjKmNpQrStUvWxYz")
+            await client.set_feeds(["verified_all", "listings"])
+            await client.set_filters(min_trade_usd=500, trade_sides=["buy"])
+            await client.list_tracked()
+        return session
+
+    session = asyncio.run(run())
+    calls = [(c["method"], c["url"], c["kwargs"].get("json")) for c in session.request_calls]
+    assert calls == [
+        ("POST", "https://fomo.1322.io/v1/users", {"input": "exampletrader"}),
+        ("DELETE", "https://fomo.1322.io/v1/coins", {"input": "solana:Exmp1eCoinMint4Fake9aBcDeFgHjKmNpQrStUvWxYz"}),
+        ("PUT", "https://fomo.1322.io/v1/feeds", {"feeds": ["verified_all", "listings"]}),
+        ("PUT", "https://fomo.1322.io/v1/filters", {"min_trade_usd": 500, "trade_sides": ["buy"]}),
+        ("GET", "https://fomo.1322.io/v1/tracked", None),
+    ]

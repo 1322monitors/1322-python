@@ -1,4 +1,4 @@
-"""The unified ``Client`` facade for six of 1322's eight sources.
+"""The unified ``Client`` facade for all eight 1322 sources.
 
 .. code-block:: python
 
@@ -26,13 +26,15 @@ from typing import Any, AsyncIterator, Literal
 from .exceptions import ConfigurationError
 from .platforms._base import BaseAdapter
 from .platforms.binance import BinanceAdapter
+from .platforms.fomo import FomoAdapter
 from .platforms.instagram import InstagramAdapter
 from .platforms.news import NewsAdapter
+from .platforms.tiktok import TikTokAdapter
 from .platforms.truth import TruthAdapter
 from .platforms.x import XAdapter
 from .platforms.youtube import YouTubeAdapter
 
-Platform = Literal["x", "twitter", "truth", "instagram", "news", "youtube", "binance"]
+Platform = Literal["x", "twitter", "truth", "instagram", "news", "youtube", "tiktok", "binance", "fomo"]
 
 _ADAPTERS: dict[str, type[BaseAdapter]] = {
     "x": XAdapter,
@@ -41,7 +43,9 @@ _ADAPTERS: dict[str, type[BaseAdapter]] = {
     "instagram": InstagramAdapter,
     "news": NewsAdapter,
     "youtube": YouTubeAdapter,
+    "tiktok": TikTokAdapter,
     "binance": BinanceAdapter,
+    "fomo": FomoAdapter,
 }
 
 
@@ -49,7 +53,8 @@ class Client:
     """Unified async client for the 1322 real-time monitoring API.
 
     :param platform: one of ``"x"`` (alias ``"twitter"``), ``"truth"``,
-        ``"instagram"``, ``"news"``, ``"youtube"``, ``"binance"``.
+        ``"instagram"``, ``"news"``, ``"youtube"``, ``"tiktok"``,
+        ``"binance"``, ``"fomo"``.
     :param api_key: the API key for that platform (from your 1322 dashboard).
     :param kwargs: forwarded to the platform's adapter constructor. Common
         ones: ``session`` (an existing ``aiohttp.ClientSession`` to reuse),
@@ -61,7 +66,11 @@ class Client:
         are fetched automatically from that platform's ``/v1/dashboard``.
         YouTube requires ``ws_url`` explicitly: the ``ws_url`` from
         YouTube's ``GET /v1/dashboard`` with ``?key=<ws_key>`` appended (see
-        :mod:`client1322.platforms.youtube`).
+        :mod:`client1322.platforms.youtube`). TikTok requires ``ws_key``, the
+        separate WebSocket key (``api_key`` is its REST key), and takes an
+        optional ``ws_path`` (read from ``GET /v1/ws/status`` if omitted).
+        FOMO uses one key for REST and the stream and takes an optional
+        ``ws_url`` (read from ``GET /v1/dashboard`` if omitted).
     """
 
     def __init__(self, platform: Platform | str, api_key: str, **kwargs: Any) -> None:
@@ -70,7 +79,7 @@ class Client:
         if adapter_cls is None:
             raise ConfigurationError(
                 f"Unknown platform {platform!r}. Choose one of: "
-                "x (or twitter), truth, instagram, news, youtube, binance."
+                "x (or twitter), truth, instagram, news, youtube, tiktok, binance, fomo."
             )
         self.platform: str = "x" if key == "twitter" else key
         self._adapter: BaseAdapter = adapter_cls(api_key, **kwargs)

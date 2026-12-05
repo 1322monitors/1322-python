@@ -4,10 +4,9 @@ monitoring API.
 Distributed on PyPI as ``1322-python``; imported as ``client1322`` because
 Python module names cannot start with a digit. See the README for details.
 
-Covers six of 1322's eight sources (X/Twitter, Truth Social, Instagram,
-News, YouTube, Binance Square) behind one consistent async shape. Each
-source has its own WebSocket feed and key. TikTok and FOMO are not in this
-client yet: see https://1322.io/docs/tiktok and https://1322.io/docs/fomo.
+Covers all eight 1322 sources (X/Twitter, Truth Social, Instagram, News,
+YouTube, TikTok, Binance Square, FOMO) behind one consistent async shape.
+Each source has its own WebSocket feed and key.
 
 .. code-block:: python
 
@@ -33,7 +32,7 @@ from .exceptions import (
     UnknownEventError,
 )
 
-__version__ = "0.1.2"
+__version__ = "0.2.0"
 
 __all__ = [
     "Client",

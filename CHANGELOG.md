@@ -2,6 +2,38 @@
 
 All notable changes to `1322-python` (import name `client1322`).
 
+## 0.2.0 - unreleased
+
+The client now covers all eight 1322 sources. No changes to the six
+existing adapters.
+
+- TikTok (`platform="tiktok"`): `TikTokContentEvent` (upload, repost, LIVE
+  start, LIVE end; schema `1322.tiktok.event.v1`) and
+  `TikTokMediaReadyEvent` (schema `1322.tiktok.media.v1`), with TypedDicts
+  for the account, object, music and original author. `ws_key` (the
+  separate WebSocket key) is required and sent as the `X-WS-Key` header; a
+  `ws_key` equal to `api_key` is refused. The stream path is read from
+  `GET /v1/ws/status` unless `ws_path` or `ws_url` is passed. REST helpers:
+  `track`, `untrack` (username, `sec_uid` or `track_id`), `list_tracked`,
+  `dashboard`, `status`, `limits`, `ws_status`, `health`.
+- FOMO (`platform="fomo"`): `FomoLiveModeActivated` for the first frame,
+  then `FomoThesisEvent`, `FomoTradeEvent`, `FomoTokenVerifiedEvent`,
+  `FomoNewAccountEvent`, `FomoSignalEvent` (`multi_user`, `listing`,
+  `milestone`) and `FomoProfileUpdateEvent`. `ws_url` and `ws_key` are
+  read from `GET /v1/dashboard` unless `ws_url` is passed. REST helpers:
+  `track_user`, `untrack_user`, `track_coin`, `untrack_coin`, `set_feeds`,
+  `set_filters`, `list_tracked` (`GET /v1/tracked`), `dashboard`,
+  `ws_status`.
+- Examples: `examples/tiktok_example.py`, `examples/fomo_example.py`.
+  `.env.example` adds the TikTok and FOMO keys.
+- README: all eight sources. It says which plans include WebSocket
+  delivery (X, Instagram, FOMO) and which need the paid add-on (Truth
+  Social, YouTube, TikTok, Binance Square, News), with a link to
+  https://1322.io/pricing. News delivery is described as sub-second from
+  the moment the article is publicly available; an outlet's own publish
+  time can be earlier than that moment, so 1322 clocks News from public
+  availability.
+
 ## 0.1.2 - 2026-11-22
 
 No API changes. One merge fix; the rest is metadata, docs, type hints and

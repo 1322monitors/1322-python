@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "1322-python"
-version = "0.1.2"
-description = "Async Python client for 1322's real-time feeds for X (Twitter), Truth Social, Instagram, YouTube, Binance Square and News (six of 1322's eight sources): typed events, auto-reconnect and tracked-list REST helpers."
+version = "0.2.0"
+description = "Async Python client for the real-time feeds of 1322 Monitors (1322.io) for all eight sources: X (Twitter), Truth Social, Instagram, YouTube, TikTok, Binance Square, News and FOMO. Typed events, auto-reconnect and tracked-list REST helpers."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
@@ -21,10 +21,12 @@ keywords = [
   "truth-social",
   "truth-social-api",
   "youtube",
+  "tiktok",
   "binance",
   "binance-square",
   "binance-square-api",
   "news",
+  "fomo",
   "async",
   "realtime",
   "social-media-monitoring",

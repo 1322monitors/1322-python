@@ -1,12 +1,12 @@
 # 1322-python
 
-An async Python client for 1322's real-time feeds for X (Twitter), Truth Social, Instagram, YouTube, Binance Square and News: six of 1322's eight sources. Each source has its own WebSocket feed and key, managed in one 1322 dashboard; this package connects to each of them through the same async interface, with typed events, auto-reconnect and tracked-list REST helpers. Install from PyPI with `pip install 1322-python` (the import name is `client1322`). Maintained by the 1322 team.
+An async Python client for the real-time feeds of 1322 Monitors ([1322.io](https://1322.io)), covering all eight sources: X (Twitter), Truth Social, Instagram, YouTube, TikTok, Binance Square, News and FOMO. Each source has its own WebSocket feed and key, managed in one 1322 dashboard; this package connects to each of them through the same async interface, with typed events, auto-reconnect and tracked-list REST helpers. Install from PyPI with `pip install 1322-python` (the import name is `client1322`). TikTok and FOMO are in version 0.2.0 and later. Maintained by 1322 Monitors.
 
-TikTok and FOMO are not in this client yet; see [1322.io/docs/tiktok](https://1322.io/docs/tiktok) and [1322.io/docs/fomo](https://1322.io/docs/fomo).
-
-Delivery, clocked to arrival on each source's WebSocket: X 150-250ms from publication on X, measured daily (selected X Ultimate accounts ~100ms average, measured); Truth Social regular lanes 150-250ms, with the @realDonaldTrump and @WhiteHouse priority lanes ~50ms average from the moment a post goes public; Instagram ~350ms median from the moment a post goes public on Instagram; YouTube uploads and Shorts and Binance Square posts sub-second from the moment they go public (a YouTube deletion follows once confirmed); News articles sub-second from the moment the outlet publishes them. No X developer account, Meta app or YouTube Data API quota is involved.
+Delivery, clocked to arrival on each source's WebSocket: X 150-250ms from publication on X, measured daily (selected X Ultimate accounts ~100ms average, measured); Truth Social regular lanes 150-250ms, with the @realDonaldTrump and @WhiteHouse priority lanes ~50ms average from the moment a post goes public; Instagram ~350ms median from the moment a post goes public on Instagram; YouTube uploads and Shorts, Binance Square posts, and TikTok uploads, reposts and go-lives sub-second from the moment they go public or live (a YouTube deletion and a TikTok live end follow once confirmed); FOMO events within seconds; News sub-second from the moment the article is publicly available (an outlet's own publish time can be earlier than that moment, so 1322 clocks News from public availability). No X developer account, Meta app, YouTube Data API quota or TikTok developer app is involved.
 
 Plans from $79/month (FOMO Lite); X from $250/month for 100 accounts. A one-day evaluation is available on request, reviewed by the team, no card.
+
+The client streams over each source's WebSocket, so your plan needs WebSocket delivery on every source you connect. It is included in X, Instagram and FOMO plans. On Truth Social it is a paid add-on (+$150/month), and on YouTube, TikTok, Binance Square and News a paid add-on (+$100/month); a Pack includes it on every source. See [1322.io/pricing](https://1322.io/pricing).
 
 ```python
 from client1322 import Client
@@ -78,8 +78,8 @@ interface for each source it covers:
 | YouTube | `"youtube"` | `youtube.1322.io` (not wrapped yet) | pass `ws_url` with `?key=<ws_key>` from `GET /v1/dashboard` | [docs/youtube](https://1322.io/docs/youtube) |
 | Binance Square | `"binance"` | `binance.1322.io` | `ws_path` / `ws_key` fetched from `GET /v1/dashboard` | [docs/binance](https://1322.io/docs/binance) |
 | News | `"news"` | `newsfeed.1322.io` | `ws_path` / `ws_key` fetched from `GET /v1/dashboard` | [docs/news](https://1322.io/docs/news) |
-| TikTok | not in this client yet | | | [docs/tiktok](https://1322.io/docs/tiktok) |
-| FOMO | not in this client yet | | | [docs/fomo](https://1322.io/docs/fomo) |
+| TikTok | `"tiktok"` | `tiktok.1322.io` | `ws_path` fetched from `GET /v1/ws/status`; pass `ws_key` (the separate WebSocket key), sent as the `X-WS-Key` header | [docs/tiktok](https://1322.io/docs/tiktok) |
+| FOMO | `"fomo"` | `fomo.1322.io` | `ws_url` / `ws_key` fetched from `GET /v1/dashboard`; one key for REST and the stream | [docs/fomo](https://1322.io/docs/fomo) |
 
 **About YouTube:** the client wraps the YouTube WebSocket stream and its
 three event types (`upload`, `upgrade`, `deletion`). It does not wrap
@@ -92,7 +92,7 @@ API access page) and pass `ws_url="<ws_url>?key=<ws_key>"`.
 
 ## Usage per source
 
-Runnable examples for all six covered sources live in
+Runnable examples for all eight sources live in
 [`examples/`](https://github.com/1322monitors/1322-python/tree/main/examples). Each one reads its key from an environment
 variable and consumes the event stream; all but YouTube also call a REST
 helper first. Quick summaries:
@@ -212,6 +212,73 @@ exactly, for example `BBC News`.
 Also available: `client.dashboard()`, `client.subscribe("BBC News")`,
 `client.unsubscribe(...)`.
 
+### TikTok
+
+```python
+from client1322.platforms.tiktok import TikTokContentEvent, TikTokMediaReadyEvent
+
+async with Client(
+    platform="tiktok", api_key="YOUR_API_KEY_HERE", ws_key="YOUR_WS_KEY_HERE",
+) as client:
+    async for event in client.stream():
+        if isinstance(event, TikTokContentEvent):
+            print(event.type, event.account.get("username"), event.object.get("kind"), event.object.get("url"))
+        elif isinstance(event, TikTokMediaReadyEvent):
+            print("file for", event.event_id, event.object.get("media_url"))
+```
+
+The TikTok stream needs the TikTok WebSocket add-on (+$100/month on a
+TikTok plan, included in a Pack; see [pricing](https://1322.io/pricing)).
+The REST helpers work without it.
+
+TikTok uses two separate keys: `api_key` is the REST key and `ws_key` is
+the WebSocket key, both on the API access page. The stream path is read
+from `GET /v1/ws/status` unless you pass `ws_path`, and `ws_key` goes in the
+`X-WS-Key` header (there is no query-string key; the API key on the stream
+returns 401). `event.type` is `tiktok.upload.created`,
+`tiktok.repost.created`, `tiktok.live.started` or `tiktok.live.ended`.
+Uploads, reposts and go-lives arrive sub-second from the moment they go
+public or live; a live end follows once it is confirmed, with the same
+`room_id` as its start. A `TikTokMediaReadyEvent` repeats the `event_id` of
+an upload you already have, with its signed `media_url`; it is not a second
+post. Dedupe on `event_id`.
+
+Also available: `client.track("examplecreator")` (or `sec_uid=...`),
+`client.untrack(...)` (username, `sec_uid=` or `track_id=`),
+`client.list_tracked()`, `client.dashboard()`, `client.status()`,
+`client.limits()`, `client.ws_status()`, `client.health()`.
+
+### FOMO
+
+```python
+from client1322.platforms.fomo import FomoThesisEvent, FomoTradeEvent
+
+async with Client(platform="fomo", api_key="YOUR_API_KEY_HERE") as client:
+    async for event in client.stream():
+        if isinstance(event, FomoThesisEvent):
+            print(event.author.get("username"), event.coin.get("symbol"), event.thesis.get("text"))
+        elif isinstance(event, FomoTradeEvent):
+            print(event.user.get("username"), event.side, event.coin.get("symbol"), event.trade.get("usdAmount"))
+```
+
+One key for REST and the stream; `ws_url` and `ws_key` are read from
+`GET /v1/dashboard` unless you pass `ws_url`. The first event after
+connecting is `FomoLiveModeActivated`; after that each event carries the
+envelope's `op`, `id` (dedupe on it) and `ts` (Unix ms). Money and amounts
+are decimal strings. Other events: `FomoTokenVerifiedEvent`,
+`FomoNewAccountEvent`, `FomoSignalEvent` (`multi_user`, `listing`,
+`milestone`) and `FomoProfileUpdateEvent` (off until you add
+`profile_update` to `user_events`). WebSocket delivery is included in every
+FOMO plan. FOMO events arrive within seconds.
+FOMO is an independent social trading app; 1322 is not affiliated with or
+endorsed by FOMO.
+
+Also available: `client.track_user("exampletrader")`, `client.untrack_user(...)`,
+`client.track_coin("solana:<address>")`, `client.untrack_coin(...)`,
+`client.set_feeds(["verified_all", "listings"])`,
+`client.set_filters(min_trade_usd=500, trade_sides=["buy"])`,
+`client.list_tracked()`, `client.dashboard()`, `client.ws_status()`.
+
 ## Auth and secrets
 
 Each source has its own key, shown on the API access page of your 1322
@@ -245,7 +312,7 @@ pytest
 ```
 
 The test suite (`tests/`) covers backoff math, additive tweet merging, and
-event parsing for the six covered sources against payload shapes taken from
+event parsing for all eight sources against payload shapes taken from
 [1322.io/docs](https://1322.io/docs), plus an end-to-end `Client.stream()`
 reconnect test driven against a fake `aiohttp` session (no real socket, no
 API key needed). Every event-parsing fixture uses illustrative example
