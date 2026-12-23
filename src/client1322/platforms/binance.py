@@ -4,9 +4,10 @@ Ground truth: https://1322.io/docs ("Binance Square" reference).
 
 - REST base: https://binance.1322.io
 - WebSocket: wss://binance.1322.io/{ws_path}?key={ws_key} -- path and key
-  come from GET /v1/dashboard. If you don't pass them explicitly, the
-  adapter fetches /v1/dashboard once before connecting.
-- Auth: header X-Api-Key (REST). WebSocket: key= query parameter.
+  come from GET /v1/ws/status (its ws_url already carries the key). If you
+  don't pass them explicitly, the adapter reads them once before connecting.
+- Auth: header X-Api-Key (REST). WebSocket: the WS key as the key= query
+  parameter; the API key is refused.
 - Every WS frame is ``{type, data}``; ``type`` is ``"binance.post"`` or
   ``"binance.pin.update"``.
 """
@@ -17,7 +18,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, TypedDict, Union
 
 from ..exceptions import UnknownEventError
-from ._base import BaseAdapter
+from ._base import KeyedWsAdapter
 
 REST_BASE = "https://binance.1322.io"
 WS_HOST = "binance.1322.io"
@@ -183,48 +184,16 @@ def parse_binance_event(raw: dict[str, Any]) -> BinanceEvent:
     raise UnknownEventError(f"Unrecognized Binance Square event type: {event_type!r}")
 
 
-class BinanceAdapter(BaseAdapter):
+class BinanceAdapter(KeyedWsAdapter):
     """Binance Square connection + REST management API."""
 
     rest_base = REST_BASE
+    source = "Binance Square"
+    ws_host = WS_HOST
 
-    def __init__(
-        self,
-        api_key: str,
-        *,
-        ws_path: str | None = None,
-        ws_key: str | None = None,
-        ws_url: str | None = None,
-        **kwargs: Any,
-    ) -> None:
-        super().__init__(api_key, **kwargs)
-        self.ws_path = ws_path
-        self.ws_key = ws_key
-        self._ws_url_override = ws_url
-
-    async def _resolve_ws(self) -> None:
-        if self._ws_url_override:
-            return
-        if self.ws_path and self.ws_key:
-            return
-        data = await self.dashboard()
-        self.ws_path = self.ws_path or data.get("ws_path")
-        self.ws_key = self.ws_key or data.get("ws_key")
-
-    def _ws_url(self) -> str:
-        if self._ws_url_override:
-            return self._ws_url_override
-        if not (self.ws_path and self.ws_key):
-            raise RuntimeError(
-                "ws_path/ws_key not resolved yet; call 'await adapter._resolve_ws()' "
-                "(done automatically by stream()), or pass ws_path/ws_key/ws_url "
-                "explicitly."
-            )
-        path = self.ws_path if self.ws_path.startswith("/") else f"/{self.ws_path}"
-        return f"wss://{WS_HOST}{path}?key={self.ws_key}"
-
-    def _ws_headers(self) -> dict[str, str]:
-        return {}
+    async def _fetch_ws(self) -> tuple[str | None, str | None]:
+        data = await self.ws_status()
+        return self._join_path(data.get("ws_path")), data.get("ws_key")
 
     def _rest_headers(self) -> dict[str, str]:
         return {"X-Api-Key": self.api_key}
@@ -232,15 +201,16 @@ class BinanceAdapter(BaseAdapter):
     def _parse(self, raw: dict[str, Any]) -> BinanceEvent:
         return parse_binance_event(raw)
 
-    async def stream(self):  # type: ignore[override]
-        await self._resolve_ws()
-        async for event in super().stream():
-            yield event
-
-    # -- REST: GET /v1/dashboard, POST /v1/track, POST /v1/untrack
+    # -- REST: GET /v1/dashboard, GET /v1/ws/status, POST /v1/track,
+    # POST /v1/untrack
 
     async def dashboard(self) -> dict[str, Any]:
+        """Limits, expiry and ``tracked`` (objects with ``username``). No WS key here."""
         return await self._request("GET", "/v1/dashboard")
+
+    async def ws_status(self) -> dict[str, Any]:
+        """``ws_enabled``, ``ws_path``, ``ws_key`` and ``ws_url`` (with the key in it)."""
+        return await self._request("GET", "/v1/ws/status")
 
     async def track(self, username: str) -> dict[str, Any]:
         return await self._request("POST", "/v1/track", json={"username": username})

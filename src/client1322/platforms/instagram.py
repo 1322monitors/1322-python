@@ -3,9 +3,11 @@
 Ground truth: https://1322.io/docs ("Instagram" reference).
 
 - REST base: https://1322.io
-- WebSocket: wss://1322.io/IG?key={api_key} -- the REST API key doubles as
-  the WebSocket key, there is no separate ws_path/ws_key round trip.
+- WebSocket: {ws_url}?key={ws_key} -- your own ws_url and a separate WS key,
+  both from GET /v1/dashboard. If you don't pass them explicitly, the
+  adapter reads them once before connecting.
 - Auth: header Authorization: Bearer <key> or X-API-Key: <key> (REST).
+  WebSocket: the WS key as the key= query parameter; the API key is refused.
 """
 
 from __future__ import annotations
@@ -13,10 +15,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal, TypedDict
 
-from ._base import BaseAdapter
+from ._base import KeyedWsAdapter
 
 REST_BASE = "https://1322.io"
-WS_URL_TEMPLATE = "wss://1322.io/IG?key={api_key}"
+WS_HOST = "1322.io"
 
 PostType = Literal["post", "reel", "story", "carousel"]
 MediaKind = Literal["image", "video"]
@@ -101,16 +103,16 @@ def parse_instagram_event(raw: dict[str, Any]) -> InstagramPostEvent:
     )
 
 
-class InstagramAdapter(BaseAdapter):
+class InstagramAdapter(KeyedWsAdapter):
     """Instagram connection + REST management API."""
 
     rest_base = REST_BASE
+    source = "Instagram"
+    ws_host = WS_HOST
 
-    def _ws_url(self) -> str:
-        return WS_URL_TEMPLATE.format(api_key=self.api_key)
-
-    def _ws_headers(self) -> dict[str, str]:
-        return {}
+    async def _fetch_ws(self) -> tuple[str | None, str | None]:
+        data = await self.dashboard()
+        return data.get("ws_url"), data.get("ws_key")
 
     def _rest_headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.api_key}"}
@@ -118,8 +120,12 @@ class InstagramAdapter(BaseAdapter):
     def _parse(self, raw: dict[str, Any]) -> InstagramPostEvent:
         return parse_instagram_event(raw)
 
-    # -- REST: GET /v1/health, GET /v1/limits, GET /v1/list, POST /v1/track,
-    # POST /v1/untrack
+    # -- REST: GET /v1/dashboard, GET /v1/health, GET /v1/limits, GET /v1/list,
+    # POST /v1/track, POST /v1/untrack
+
+    async def dashboard(self) -> dict[str, Any]:
+        """Flat: status, limits, tracked accounts, ws_url (without the key), ws_key."""
+        return await self._request("GET", "/v1/dashboard")
 
     async def health(self) -> dict[str, Any]:
         return await self._request("GET", "/v1/health")

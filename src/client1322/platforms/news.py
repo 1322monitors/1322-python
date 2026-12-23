@@ -3,10 +3,12 @@
 Ground truth: https://1322.io/docs ("News Feed" reference).
 
 - REST base: https://newsfeed.1322.io
-- WebSocket: wss://newsfeed.1322.io/{ws_path}?key={ws_key} -- path and key
-  come from GET /v1/dashboard. If you don't pass them explicitly, the
-  adapter fetches /v1/dashboard once before connecting.
-- Auth: header X-Api-Key (REST). WebSocket: key= query parameter.
+- WebSocket: {ws_url}?key={ws_key} -- your own ws_url
+  (wss://newsfeed.1322.io/news_<hex>) and a separate WS key, both from
+  GET /v1/dashboard. If you don't pass them explicitly, the adapter reads
+  them once before connecting.
+- Auth: header X-Api-Key (REST). WebSocket: the WS key as the key= query
+  parameter; the API key is refused.
 """
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal, TypedDict
 
-from ._base import BaseAdapter
+from ._base import KeyedWsAdapter
 
 REST_BASE = "https://newsfeed.1322.io"
 WS_HOST = "newsfeed.1322.io"
@@ -76,48 +78,16 @@ def parse_news_event(raw: dict[str, Any]) -> NewsArticleEvent:
     )
 
 
-class NewsAdapter(BaseAdapter):
+class NewsAdapter(KeyedWsAdapter):
     """News connection + REST management API."""
 
     rest_base = REST_BASE
+    source = "News"
+    ws_host = WS_HOST
 
-    def __init__(
-        self,
-        api_key: str,
-        *,
-        ws_path: str | None = None,
-        ws_key: str | None = None,
-        ws_url: str | None = None,
-        **kwargs: Any,
-    ) -> None:
-        super().__init__(api_key, **kwargs)
-        self.ws_path = ws_path
-        self.ws_key = ws_key
-        self._ws_url_override = ws_url
-
-    async def _resolve_ws(self) -> None:
-        if self._ws_url_override:
-            return
-        if self.ws_path and self.ws_key:
-            return
+    async def _fetch_ws(self) -> tuple[str | None, str | None]:
         data = await self.dashboard()
-        self.ws_path = self.ws_path or data.get("ws_path")
-        self.ws_key = self.ws_key or data.get("ws_key")
-
-    def _ws_url(self) -> str:
-        if self._ws_url_override:
-            return self._ws_url_override
-        if not (self.ws_path and self.ws_key):
-            raise RuntimeError(
-                "ws_path/ws_key not resolved yet; call 'await adapter._resolve_ws()' "
-                "(done automatically by stream()), or pass ws_path/ws_key/ws_url "
-                "explicitly."
-            )
-        path = self.ws_path if self.ws_path.startswith("/") else f"/{self.ws_path}"
-        return f"wss://{WS_HOST}{path}?key={self.ws_key}"
-
-    def _ws_headers(self) -> dict[str, str]:
-        return {}
+        return data.get("ws_url"), data.get("ws_key")
 
     def _rest_headers(self) -> dict[str, str]:
         return {"X-Api-Key": self.api_key}
@@ -125,14 +95,11 @@ class NewsAdapter(BaseAdapter):
     def _parse(self, raw: dict[str, Any]) -> NewsArticleEvent:
         return parse_news_event(raw)
 
-    async def stream(self):  # type: ignore[override]
-        await self._resolve_ws()
-        async for event in super().stream():
-            yield event
-
     # -- REST: GET /v1/dashboard, POST /v1/subscribe, POST /v1/unsubscribe
 
     async def dashboard(self) -> dict[str, Any]:
+        """Flat: status, limits, ``feeds`` (objects with ``name``), ``available_feeds``,
+        ``ws_url`` (without the key) and ``ws_key``."""
         return await self._request("GET", "/v1/dashboard")
 
     async def subscribe(self, feed: str) -> dict[str, Any]:

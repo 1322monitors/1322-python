@@ -1,7 +1,7 @@
 """Binance Square: stream posts and pin changes for tracked creators.
 
-Requires a Binance Square API key from https://1322.io. The WebSocket
-path/key are fetched automatically from GET /v1/dashboard.
+Requires a Binance Square API key from https://1322.io. The WebSocket path
+and its separate WS key are read from GET /v1/ws/status before connecting.
 
     export BINANCE_API_KEY=YOUR_API_KEY_HERE
     python binance_example.py
@@ -21,7 +21,7 @@ API_KEY = os.environ.get("BINANCE_API_KEY", "YOUR_API_KEY_HERE")
 async def main() -> None:
     async with Client(platform="binance", api_key=API_KEY) as client:
         dash = await client.dashboard()
-        print(f"Tracking: {dash.get('tracked', [])}")
+        print(f"Tracking: {[account['username'] for account in dash.get('tracked') or []]}")
 
         async for event in client.stream():
             if isinstance(event, BinancePostEvent):

@@ -73,11 +73,11 @@ interface for each source it covers:
 | Source | `platform=` | REST base | WebSocket connection | Docs |
 |---|---|---|---|---|
 | X / Twitter | `"x"` (or `"twitter"`) | `api.1322.io` | fixed URL per stream (`normal` / `ultimate`), key in the `X-API-Key` header | [docs/x](https://1322.io/docs/x) |
-| Truth Social | `"truth"` | `truth.1322.io` | pass `ws_path` + `ws_key` from the API access page | [docs/truth](https://1322.io/docs/truth) |
-| Instagram | `"instagram"` | `1322.io` | `wss://1322.io/IG?key=<api_key>`, the same key as REST | [docs/instagram](https://1322.io/docs/instagram) |
+| Truth Social | `"truth"` | `truth.1322.io` | `ws_url` / `ws_key` fetched from `GET /v1/dashboard`; the WS key is not the API key | [docs/truth](https://1322.io/docs/truth) |
+| Instagram | `"instagram"` | `1322.io` | `ws_url` / `ws_key` fetched from `GET /v1/dashboard`; the WS key is not the API key | [docs/instagram](https://1322.io/docs/instagram) |
 | YouTube | `"youtube"` | `youtube.1322.io` (not wrapped yet) | pass `ws_url` with `?key=<ws_key>` from `GET /v1/dashboard` | [docs/youtube](https://1322.io/docs/youtube) |
-| Binance Square | `"binance"` | `binance.1322.io` | `ws_path` / `ws_key` fetched from `GET /v1/dashboard` | [docs/binance](https://1322.io/docs/binance) |
-| News | `"news"` | `newsfeed.1322.io` | `ws_path` / `ws_key` fetched from `GET /v1/dashboard` | [docs/news](https://1322.io/docs/news) |
+| Binance Square | `"binance"` | `binance.1322.io` | `ws_path` / `ws_key` fetched from `GET /v1/ws/status`; the WS key is not the API key | [docs/binance](https://1322.io/docs/binance) |
+| News | `"news"` | `newsfeed.1322.io` | `ws_url` / `ws_key` fetched from `GET /v1/dashboard`; the WS key is not the API key | [docs/news](https://1322.io/docs/news) |
 | TikTok | `"tiktok"` | `tiktok.1322.io` | `ws_path` fetched from `GET /v1/ws/status`; pass `ws_key` (the separate WebSocket key), sent as the `X-WS-Key` header | [docs/tiktok](https://1322.io/docs/tiktok) |
 | FOMO | `"fomo"` | `fomo.1322.io` | `ws_url` / `ws_key` fetched from `GET /v1/dashboard`; one key for REST and the stream | [docs/fomo](https://1322.io/docs/fomo) |
 
@@ -87,8 +87,16 @@ YouTube REST yet: track, untrack and list (`POST /v1/track`,
 `POST /v1/untrack`, `GET /v1/list`) and `GET /v1/dashboard` are documented
 at [1322.io/docs/youtube](https://1322.io/docs/youtube); call them with
 your own HTTP client for now. The adapter also does not fetch the stream
-URL for you: take `ws_url` and `ws_key` from `GET /v1/dashboard` (or the
-API access page) and pass `ws_url="<ws_url>?key=<ws_key>"`.
+URL for you: take `ws_url` and `ws_key` from `GET /v1/dashboard` and pass
+`ws_url="<ws_url>?key=<ws_key>"`. Copy URL on the Workspace page of your
+[dashboard](https://1322.io/dashboard) gives the same complete URL.
+
+**Passing the WebSocket URL yourself:** for Truth Social, Instagram, Binance
+Square and News the client reads the URL and the WS key once before it
+connects. To skip that call, pass `ws_url` (the complete URL from Copy URL on
+the Workspace page), or `ws_url` or `ws_path` together with `ws_key`. A
+`ws_url` without a `key` parameter and without `ws_key` is used as you wrote
+it.
 
 ## Usage per source
 
@@ -125,10 +133,7 @@ Also available: `client.list_tracked()`, `client.add_tracked("exampledesk")`,
 ### Truth Social
 
 ```python
-async with Client(
-    platform="truth", api_key="YOUR_API_KEY_HERE",
-    ws_path="YOUR_WS_PATH_HERE", ws_key="YOUR_WS_KEY_HERE",
-) as client:
+async with Client(platform="truth", api_key="YOUR_API_KEY_HERE") as client:
     async for post in client.stream():
         kind = "retruth" if post.is_retruth else "quote" if post.is_quote else "post"
         print(kind, post.key, post.username, post.text)
@@ -136,9 +141,11 @@ async with Client(
 
 Each frame is one Truth Social post with no `type` field; dedupe on
 `post.key`. On a retruth, `post.username` is the account that retruthed.
+The WebSocket uses its own key, `ws_key`; the API key is refused there.
 
 Also available: `client.track("examplecampaign")`, `client.untrack(...)`,
-`client.list_tracked()`, `client.limits()`, `client.status()`, `client.health()`.
+`client.list_tracked()`, `client.dashboard()`, `client.limits()`,
+`client.status()`, `client.health()`.
 
 ### Instagram
 
@@ -151,10 +158,12 @@ async with Client(platform="instagram", api_key="YOUR_API_KEY_HERE") as client:
 `post.post_type` is `post`, `reel`, `story` or `carousel`; dedupe on
 `post.key`. Fields such as `is_collab`, `collab_with`, `is_pinned`,
 `is_paid_partnership` and `location` are `None` unless the post has that
-context.
+context. The WebSocket uses its own key, `ws_key`; the API key is refused
+there.
 
 Also available: `client.track("examplebrand")`, `client.untrack(...)`,
-`client.list_tracked()`, `client.limits()`, `client.health()`.
+`client.list_tracked()`, `client.dashboard()`, `client.limits()`,
+`client.health()`.
 
 ### YouTube
 
@@ -195,7 +204,8 @@ async with Client(platform="binance", api_key="YOUR_API_KEY_HERE") as client:
 Every frame is `{type, data}` with `type` `binance.post` or
 `binance.pin.update`; `event.post` / `event.pin` is the `data` object.
 
-Also available: `client.track("examplecrypto")`, `client.untrack(...)`, `client.dashboard()`.
+Also available: `client.track("examplecrypto")`, `client.untrack(...)`,
+`client.dashboard()`, `client.ws_status()`.
 
 ### News
 
@@ -281,9 +291,10 @@ Also available: `client.track_user("exampletrader")`, `client.untrack_user(...)`
 
 ## Auth and secrets
 
-Each source has its own key, shown on the API access page of your 1322
-dashboard. Never hardcode a key in source; read it from the environment
-instead. See [`.env.example`](https://github.com/1322monitors/1322-python/blob/main/.env.example) for the variables each example
+Each source has its own API key, shown on the API access page of your 1322
+dashboard. Where the stream takes a separate WS key in the URL, Copy URL on
+the Workspace page gives the complete WebSocket URL with that key in it. Never
+hardcode a key in source; read it from the environment instead. See [`.env.example`](https://github.com/1322monitors/1322-python/blob/main/.env.example) for the variables each example
 expects. Run the client on your own server, never in browser code: your
 key must stay private, and the REST endpoints are not built for
 cross-origin (CORS) browser requests.
@@ -313,9 +324,9 @@ pytest
 
 The test suite (`tests/`) covers backoff math, additive tweet merging, and
 event parsing for all eight sources against payload shapes taken from
-[1322.io/docs](https://1322.io/docs), plus an end-to-end `Client.stream()`
-reconnect test driven against a fake `aiohttp` session (no real socket, no
-API key needed). Every event-parsing fixture uses illustrative example
+[1322.io/docs](https://1322.io/docs), the final WebSocket URL and headers
+of every source, plus an end-to-end `Client.stream()` reconnect test driven
+against a fake `aiohttp` session (no real socket, no API key needed). Every event-parsing fixture uses illustrative example
 data, not production traffic.
 
 ## Releasing

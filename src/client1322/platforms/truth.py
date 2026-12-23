@@ -3,11 +3,11 @@
 Ground truth: https://1322.io/docs ("Truth Social" reference).
 
 - REST base: https://truth.1322.io
-- WebSocket: wss://truth.1322.io/{path}?key={ws_key} -- path and WS key are
-  provided in your dashboard configuration. Unlike News and Binance Square,
-  1322's docs do not expose a REST endpoint that returns these for Truth
-  Social, so callers must supply them (or a full ``ws_url``).
-- Auth: header X-Api-Key (REST). WebSocket: key= query parameter.
+- WebSocket: wss://truth.1322.io/{ws_path}?key={ws_key} -- the path and the
+  separate WS key come from GET /v1/dashboard (ws_url, ws_key). If you don't
+  pass them explicitly, the adapter reads them once before connecting.
+- Auth: header X-Api-Key (REST). WebSocket: the WS key as the key= query
+  parameter; the API key is refused.
 """
 
 from __future__ import annotations
@@ -15,8 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, TypedDict
 
-from ..exceptions import ConfigurationError
-from ._base import BaseAdapter
+from ._base import KeyedWsAdapter
 
 REST_BASE = "https://truth.1322.io"
 WS_HOST = "truth.1322.io"
@@ -113,42 +112,16 @@ def parse_truth_event(raw: dict[str, Any]) -> TruthPostEvent:
     )
 
 
-class TruthAdapter(BaseAdapter):
+class TruthAdapter(KeyedWsAdapter):
     """Truth Social connection + REST management API."""
 
     rest_base = REST_BASE
+    source = "Truth Social"
+    ws_host = WS_HOST
 
-    def __init__(
-        self,
-        api_key: str,
-        *,
-        ws_path: str | None = None,
-        ws_key: str | None = None,
-        ws_url: str | None = None,
-        **kwargs: Any,
-    ) -> None:
-        super().__init__(api_key, **kwargs)
-        self.ws_path = ws_path
-        self.ws_key = ws_key
-        self._ws_url_override = ws_url
-        if ws_url is None and (ws_path is None or ws_key is None):
-            raise ConfigurationError(
-                "Truth Social needs ws_path and ws_key from your 1322 dashboard "
-                "configuration (1322's docs do not publish a fixed WebSocket "
-                "path or a REST endpoint that returns these for Truth Social, "
-                "unlike News/Binance Square). Pass ws_path+ws_key, or pass a "
-                "full ws_url directly. See https://1322.io/docs."
-            )
-
-    def _ws_url(self) -> str:
-        if self._ws_url_override:
-            return self._ws_url_override
-        assert self.ws_path is not None and self.ws_key is not None
-        path = self.ws_path if self.ws_path.startswith("/") else f"/{self.ws_path}"
-        return f"wss://{WS_HOST}{path}?key={self.ws_key}"
-
-    def _ws_headers(self) -> dict[str, str]:
-        return {}
+    async def _fetch_ws(self) -> tuple[str | None, str | None]:
+        data = await self.dashboard()
+        return data.get("ws_url"), data.get("ws_key")
 
     def _rest_headers(self) -> dict[str, str]:
         return {"X-Api-Key": self.api_key}
@@ -156,8 +129,12 @@ class TruthAdapter(BaseAdapter):
     def _parse(self, raw: dict[str, Any]) -> TruthPostEvent:
         return parse_truth_event(raw)
 
-    # -- REST: GET /health, GET /v1/status, GET /v1/list, GET /v1/limits,
-    # POST /v1/track, POST /v1/untrack
+    # -- REST: GET /v1/dashboard, GET /health, GET /v1/status, GET /v1/list,
+    # GET /v1/limits, POST /v1/track, POST /v1/untrack
+
+    async def dashboard(self) -> dict[str, Any]:
+        """Flat: status, limits, tracked accounts, ws_url (without the key), ws_key."""
+        return await self._request("GET", "/v1/dashboard")
 
     async def health(self) -> dict[str, Any]:
         return await self._request("GET", "/health")

@@ -60,10 +60,11 @@ class Client:
         ones: ``session`` (an existing ``aiohttp.ClientSession`` to reuse),
         ``auto_reconnect`` (default ``True``), ``backoff_base``/``backoff_cap``
         (default 1s / 30s, matching 1322's documented reconnect policy).
-        X also takes ``tier`` (``"normal"`` or ``"ultimate"``). Truth Social
-        takes ``ws_path``/``ws_key`` (or ``ws_url``). News and Binance Square
-        take optional ``ws_path``/``ws_key``/``ws_url`` -- if omitted, they
-        are fetched automatically from that platform's ``/v1/dashboard``.
+        X also takes ``tier`` (``"normal"`` or ``"ultimate"``). Truth Social,
+        Instagram, News and Binance Square take optional
+        ``ws_url``/``ws_path``/``ws_key`` (the WS key is separate from
+        ``api_key``) -- if omitted, they are read from ``GET /v1/dashboard``,
+        or ``GET /v1/ws/status`` for Binance Square.
         YouTube requires ``ws_url`` explicitly: the ``ws_url`` from
         YouTube's ``GET /v1/dashboard`` with ``?key=<ws_key>`` appended (see
         :mod:`client1322.platforms.youtube`). TikTok requires ``ws_key``, the

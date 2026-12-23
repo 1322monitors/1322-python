@@ -1,7 +1,7 @@
 """Instagram: stream posts, reels, stories, and carousels for tracked accounts.
 
-Requires an Instagram API key from https://1322.io (the same key is used
-for both REST and the WebSocket connection).
+Requires an Instagram API key from https://1322.io. The WebSocket URL and its
+separate WS key are read from GET /v1/dashboard before connecting.
 
     export INSTAGRAM_API_KEY=YOUR_API_KEY_HERE
     python instagram_example.py

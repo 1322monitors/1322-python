@@ -1,8 +1,8 @@
 """YouTube: consume the upload / upgrade / deletion event stream.
 
-Take ws_url and ws_key from GET https://youtube.1322.io/v1/dashboard (they
-are also on the API access page in your 1322 dashboard). The stream URL is
-the ws_url with ?key=<ws_key> appended. This client does not wrap YouTube
+Take ws_url and ws_key from GET https://youtube.1322.io/v1/dashboard. The
+stream URL is the ws_url with ?key=<ws_key> appended; Copy URL on the
+Workspace page of your 1322 dashboard gives the same complete URL. This client does not wrap YouTube
 REST yet (track / untrack / list are documented at
 https://1322.io/docs/youtube).
 

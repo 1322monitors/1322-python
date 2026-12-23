@@ -23,10 +23,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Literal, TypedDict, Union
-from urllib.parse import parse_qs, quote, urlsplit
 
 from ..exceptions import UnknownEventError
-from ._base import BaseAdapter
+from ._base import BaseAdapter, with_ws_key
 
 REST_BASE = "https://fomo.1322.io"
 
@@ -314,10 +313,7 @@ class FomoAdapter(BaseAdapter):
                 "ws_url not resolved yet; call 'await adapter._resolve_ws()' "
                 "(done automatically by stream()), or pass ws_url explicitly."
             )
-        if "key" in parse_qs(urlsplit(self.ws_url).query):
-            return self.ws_url
-        separator = "&" if "?" in self.ws_url else "?"
-        return f"{self.ws_url}{separator}key={quote(self.ws_key, safe='')}"
+        return with_ws_key(self.ws_url, self.ws_key)
 
     def _ws_headers(self) -> dict[str, str]:
         return {}

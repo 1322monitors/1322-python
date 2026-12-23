@@ -142,9 +142,10 @@ class YouTubeAdapter(BaseAdapter):
         if not ws_url:
             raise ConfigurationError(
                 "YouTube requires an explicit ws_url: take ws_url and ws_key "
-                "from GET https://youtube.1322.io/v1/dashboard (or the API "
-                "access page in your 1322 dashboard) and pass "
-                "ws_url=<ws_url>?key=<ws_key>. See https://1322.io/docs/youtube."
+                "from GET https://youtube.1322.io/v1/dashboard and pass "
+                "ws_url=<ws_url>?key=<ws_key>. Copy URL on the Workspace page of "
+                "your 1322 dashboard gives the same complete URL. See "
+                "https://1322.io/docs/youtube."
             )
         self._ws_url_value = ws_url
 
@@ -152,7 +153,8 @@ class YouTubeAdapter(BaseAdapter):
         return self._ws_url_value
 
     def _ws_headers(self) -> dict[str, str]:
-        return {"X-API-Key": self.api_key}
+        # The WS key travels in ws_url. The stream does not take the API key.
+        return {}
 
     def _rest_headers(self) -> dict[str, str]:
         return {"X-API-Key": self.api_key}

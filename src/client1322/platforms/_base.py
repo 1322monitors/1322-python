@@ -12,14 +12,16 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from abc import ABC, abstractmethod
 from types import TracebackType
 from typing import Any, AsyncIterator
+from urllib.parse import parse_qs, quote, urlsplit
 
 import aiohttp
 
 from .._backoff import BackoffPolicy
-from ..exceptions import APIError
+from ..exceptions import APIError, ConfigurationError
 
 logger = logging.getLogger("client1322")
 
@@ -30,6 +32,19 @@ _TERMINAL_WS_TYPES = (
     aiohttp.WSMsgType.CLOSING,
     aiohttp.WSMsgType.ERROR,
 )
+
+
+def with_ws_key(url: str, key: str) -> str:
+    """Add ``key=<key>`` to a WebSocket URL, unless it already has a ``key``."""
+    if "key" in parse_qs(urlsplit(url).query):
+        return url
+    separator = "&" if "?" in url else "?"
+    return f"{url}{separator}key={quote(key, safe='')}"
+
+
+def _redact(text: object) -> str:
+    """Hide the key of a WebSocket URL before it reaches a log line."""
+    return re.sub(r"([?&]key=)[^&\s'\")]+", r"\1***", str(text))
 
 
 class BaseAdapter(ABC):
@@ -134,7 +149,7 @@ class BaseAdapter(ABC):
                 ) as ws:
                     self._ws = ws
                     self._backoff.reset()
-                    logger.debug("client1322: connected to %s", url)
+                    logger.debug("client1322: connected to %s", _redact(url))
                     async for message in ws:
                         if message.type == aiohttp.WSMsgType.TEXT:
                             try:
@@ -156,7 +171,7 @@ class BaseAdapter(ABC):
                             break
                         # BINARY/PING/PONG frames: nothing to surface to callers.
             except (aiohttp.ClientError, OSError) as exc:
-                logger.warning("client1322: websocket connection lost: %s", exc)
+                logger.warning("client1322: websocket connection lost: %s", _redact(exc))
             finally:
                 self._ws = None
 
@@ -189,3 +204,82 @@ class BaseAdapter(ABC):
                     payload=data,
                 )
             return data
+
+
+class KeyedWsAdapter(BaseAdapter):
+    """Base for the sources whose stream takes a separate WS key as ``?key=``.
+
+    Truth Social, Instagram, Binance Square and News. Each account has its own
+    WebSocket path and a WS key that is not the API key; the API key is
+    refused on the stream.
+
+    :param ws_url: full WebSocket URL. Used as is, plus ``ws_key`` when one is
+        given and the URL has no ``key`` parameter yet.
+    :param ws_path: WebSocket path, joined to the source's host.
+    :param ws_key: the WS key.
+
+    Whatever is missing is read from the account over REST, once, before
+    :meth:`stream` connects.
+    """
+
+    #: Source name for error messages, e.g. "Instagram".
+    source: str
+    #: Host that a WebSocket path is joined to, e.g. "truth.1322.io".
+    ws_host: str
+
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        ws_path: str | None = None,
+        ws_key: str | None = None,
+        ws_url: str | None = None,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(api_key, **kwargs)
+        self.ws_path = ws_path
+        self.ws_key = ws_key
+        self._ws_url_override = ws_url
+        self._issued_url: str | None = None
+
+    @abstractmethod
+    async def _fetch_ws(self) -> tuple[str | None, str | None]:
+        """Read this account's WebSocket URL and WS key over REST."""
+
+    def _join_path(self, path: str | None) -> str | None:
+        return f"wss://{self.ws_host}/{path.lstrip('/')}" if path else None
+
+    async def _resolve_ws(self) -> None:
+        if self._ws_url_override or (self.ws_path and self.ws_key):
+            return
+        url, key = await self._fetch_ws()
+        self._issued_url = url
+        self.ws_key = self.ws_key or key
+        if not (self.ws_path or self._issued_url) or not self.ws_key:
+            raise ConfigurationError(
+                f"{self.source}: this account has no WebSocket URL or WS key. "
+                "Check that your plan includes WebSocket delivery "
+                "(https://1322.io/pricing)."
+            )
+
+    def _ws_url(self) -> str:
+        if self._ws_url_override:
+            if self.ws_key:
+                return with_ws_key(self._ws_url_override, self.ws_key)
+            return self._ws_url_override
+        url = self._join_path(self.ws_path) or self._issued_url
+        if not (url and self.ws_key):
+            raise RuntimeError(
+                "WebSocket URL not resolved yet; call 'await adapter._resolve_ws()' "
+                "(done automatically by stream()), or pass ws_url, or ws_path and "
+                "ws_key, explicitly."
+            )
+        return with_ws_key(url, self.ws_key)
+
+    def _ws_headers(self) -> dict[str, str]:
+        return {}
+
+    async def stream(self) -> AsyncIterator[Any]:
+        await self._resolve_ws()
+        async for event in super().stream():
+            yield event
